@@ -1,38 +1,60 @@
 open Basis
 open! Basis.Rudiments
 
+module INT : SourceIntf.TokenIntf = struct
+    type t = {
+        slice: Source.Slice.t;
+        zint: Zint.t;
+      }
+
+    let init ~slice ~zint =
+        {slice; zint}
+
+    let proto =
+        {slice=Source.Slice.pseudo; zint=Zint.zero}
+
+    let slice {slice; _} =
+        slice
+  end
+
 (* Specify the parser. `hocc ...` expands to a module implementation, `{ ... }`. *)
 include hocc
     left mul
     token STAR "*" prec mul
     token SLASH "/" prec mul
-    nonterm MulOp of Token.t ::=
-      | "*" -> STAR
-      | "/" -> SLASH
+    nonterm MulOp ::=
+      | token:"*"
+      | token:"/"
 
     left add < mul
     token PLUS "+" prec add
     token MINUS "-" prec add
-    nonterm AddOp of Token.t ::=
-      | "+" -> PLUS
-      | "-" -> MINUS
+    nonterm AddOp ::=
+      | "+"
+      | "-"
 
-    token INT of Zint.t Zint.zero
-    nonterm Expr of Zint.t ::=
+    token INT of INT
+    nonterm Expr of INT ::=
       | e0:Expr op:MulOp e1:Expr prec mul ->
-        match op with
+        let slice = # XXX Combine slices, or fabricate fake one?
+        let zint = match op with
           | STAR -> Zint.(e0 * e1)
           | SLASH -> Zint.(e0 / e1)
           | _ -> not_reached ()
+          in
+        INT.init ~slice ~zint
       | e0:Expr op:AddOp e1:Expr prec add ->
-        match op with
-          | PLUS -> Zint.(e0 + e1)
-          | MINUS -> Zint.(e0 - e1)
+        let slice = # XXX Combine slices, or fabricate fake one?
+        let zint = match op with
+          | PLUS -> Zint.(e0.zint + e1.zint)
+          | MINUS -> Zint.(e0.zint - e1.zint)
           | _ -> not_reached ()
+          in
+        INT.init ~slice ~zint
       | x:INT -> x
 
     token EOI
-    start Answer of Zint.t ::=
+    start Answer of INT ::=
       | e:Expr EOI -> e
 
 (* Tokenize `s`, e.g. "2 + 3 * 4", and append an `EOI` token. *)
