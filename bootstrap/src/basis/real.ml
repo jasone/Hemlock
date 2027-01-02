@@ -297,6 +297,11 @@ module T = struct
 
   let of_string s =
     let open Radix in
+    let next_hlt cursor tl = begin
+      match String.C.Cursor.(=) cursor tl with
+      | false -> String.C.Cursor.next cursor
+      | true -> halt "Malformed real constant"
+    end in
     let result_of_accums radix ~e ~m = begin
       match radix with
       | Dec -> m *. (10. ** e)
@@ -304,14 +309,14 @@ module T = struct
       | Oct
       | Hex -> m *. (2. ** e)
     end in
-    let r3 radix ~e ~m cursor = begin
-      let cp, _cursor' = String.C.Cursor.next cursor in
+    let r3 radix ~e ~m cursor tl = begin
+      let cp, _cursor' = next_hlt cursor tl in
       match cp with
       | cp when Codepoint.(cp = of_char '2') -> result_of_accums radix ~e ~m
       | _ -> halt "Malformed real constant"
     end in
-    let r6 radix ~e ~m cursor = begin
-      let cp, _cursor' = String.C.Cursor.next cursor in
+    let r6 radix ~e ~m cursor tl = begin
+      let cp, _cursor' = next_hlt cursor tl in
       match cp with
       | cp when Codepoint.(cp = of_char '4') -> result_of_accums radix ~e ~m
       | _ -> halt "Malformed real constant"
@@ -320,10 +325,10 @@ module T = struct
       match String.C.Cursor.(=) cursor tl with
       | true -> result_of_accums radix ~e ~m
       | false -> begin
-          let cp, cursor' = String.C.Cursor.next cursor in
+          let cp, cursor' = next_hlt cursor tl in
           match cp with
-          | cp when Codepoint.(cp = of_char '3') -> r3 radix ~e ~m cursor'
-          | cp when Codepoint.(cp = of_char '6') -> r6 radix ~e ~m cursor'
+          | cp when Codepoint.(cp = of_char '3') -> r3 radix ~e ~m cursor' tl
+          | cp when Codepoint.(cp = of_char '6') -> r6 radix ~e ~m cursor' tl
           | _ -> halt "Malformed real constant"
         end
     end in
@@ -331,7 +336,7 @@ module T = struct
       match String.C.Cursor.(=) cursor tl with
       | true -> result_of_accums radix ~e:(Sign.to_real esign *. eaccum) ~m
       | false -> begin
-          let cp, cursor' = String.C.Cursor.next cursor in
+          let cp, cursor' = next_hlt cursor tl in
           match radix, cp with
           | _, cp when Codepoint.(cp = of_char '0') ->
             exp radix (eaccum *. 10. +. 0.) esign ~m cursor' tl
@@ -360,7 +365,7 @@ module T = struct
         end
     end in
     let rec ep_sign radix esign ~m cursor tl = begin
-      let cp, cursor' = String.C.Cursor.next cursor in
+      let cp, cursor' = next_hlt cursor tl in
       match cp with
       | cp when Codepoint.(cp = of_char '0') -> exp radix 0. esign ~m cursor' tl
       | cp when Codepoint.(cp = of_char '1') -> exp radix 1. esign ~m cursor' tl
@@ -376,7 +381,7 @@ module T = struct
       | _ -> halt "Malformed real constant"
     end in
     let rec ep radix ~m cursor tl = begin
-      let cp, cursor' = String.C.Cursor.next cursor in
+      let cp, cursor' = next_hlt cursor tl in
       match cp with
       | cp when Codepoint.(cp = of_char '-') -> ep_sign radix Sign.Neg ~m cursor' tl
       | cp when Codepoint.(cp = of_char '+') -> ep_sign radix Sign.Pos ~m cursor' tl
@@ -387,7 +392,7 @@ module T = struct
       (* (ds * digit) scales digit to its fractional value. *)
       let ds' = ds /. b in
       match String.C.Cursor.(=) cursor tl with
-      | true -> maccum
+      | true -> result_of_accums radix ~e:0. ~m:(Sign.to_real msign *. maccum)
       | false -> begin
           let cp, cursor' = String.C.Cursor.next cursor in
           match radix, cp with
@@ -434,7 +439,7 @@ module T = struct
         end
     end in
     let rec whole ~b radix maccum msign cursor tl = begin
-      let cp, cursor' = String.C.Cursor.next cursor in
+      let cp, cursor' = next_hlt cursor tl in
       match radix, cp with
       | _, cp when Codepoint.(cp = of_char '0') ->
         whole ~b radix (maccum *. b +. 0.) msign cursor' tl
@@ -480,7 +485,7 @@ module T = struct
       | _ -> halt "Malformed real constant"
     end in
     let rec radix ~b radix_ msign cursor tl = begin
-      let cp, cursor' = String.C.Cursor.next cursor in
+      let cp, cursor' = next_hlt cursor tl in
       match radix_, cp with
       | _, cp when Codepoint.(cp = of_char '0') -> whole ~b radix_ 0. msign cursor' tl
       | _, cp when Codepoint.(cp = of_char '1') -> whole ~b radix_ 1. msign cursor' tl
@@ -502,17 +507,17 @@ module T = struct
       | _ -> halt "Malformed real constant"
     end in
     let zero msign cursor tl = begin
-      let cp, cursor' = String.C.Cursor.next cursor in
+      let cp, cursor' = next_hlt cursor tl in
       match cp with
       | cp when Codepoint.(cp = of_char 'b') -> radix ~b:2. Bin msign cursor' tl
       | cp when Codepoint.(cp = of_char 'o') -> radix ~b:8. Oct msign cursor' tl
       | cp when Codepoint.(cp = of_char 'x') -> radix ~b:0x10. Hex msign cursor' tl
       | cp when Codepoint.(cp = of_char '.') -> frac ~ds:(1. / 10.) ~b:10. Dec 0. msign cursor' tl
-      | cp when Codepoint.(cp = of_char 'r') -> r Dec ~e:0. ~m:0. cursor' tl
+      | cp when Codepoint.(cp = of_char 'r') -> r Dec ~e:0. ~m:(Sign.to_real msign *. 0.) cursor' tl
       | _ -> whole ~b:10. Dec 0. msign cursor tl
     end in
     let msign sign cursor tl = begin
-      let cp, cursor' = String.C.Cursor.next cursor in
+      let cp, cursor' = next_hlt cursor tl in
       match cp with
       | cp when Codepoint.(cp = of_char '0') -> zero sign cursor' tl
       | _ -> radix ~b:10. Dec sign cursor tl
@@ -524,7 +529,7 @@ module T = struct
     | _ -> begin
         let cursor = String.C.Cursor.hd s in
         let tl = String.C.Cursor.tl s in
-        let cp, cursor' = String.C.Cursor.next cursor in
+        let cp, cursor' = next_hlt cursor tl in
         match cp with
         | cp when Codepoint.(cp = of_char '-') -> msign Sign.Neg cursor' tl
         | cp when Codepoint.(cp = of_char '+') -> msign Sign.Pos cursor' tl
